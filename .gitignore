@@ -1,0 +1,41 @@
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+dist/
+build/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+tfplan
+crash.log
+
+# AWS credentials
+.aws/
+*.pem
+*.key
+credentials
+
+# Logs
+*.log
+
+# Development files
+.vscode/
+.idea/
+Thumbs.db
+
