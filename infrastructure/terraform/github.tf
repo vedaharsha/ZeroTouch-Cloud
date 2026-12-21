@@ -98,7 +98,7 @@ resource "aws_ssm_document" "release" {
       inputs = {
         timeoutSeconds = "300"
 
-        runCommand = [<<-SH
+        runCommand = [replace(<<-SH
           set -eu
 
           exec 9>/run/zerotouch.lock
@@ -159,7 +159,7 @@ resource "aws_ssm_document" "release" {
 
           exit 1
         SH
-        ]
+        , "\r", "")]
       }
     }]
   })
