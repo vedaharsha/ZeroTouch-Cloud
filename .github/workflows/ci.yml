@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  automated-testing:
+  test:
     name: Automated Application Testing
     runs-on: ubuntu-latest
 
@@ -27,23 +27,17 @@ jobs:
       - name: Install Dependencies
         working-directory: backend
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements-runtime.txt
-          python -m pip install pytest httpx
+          python -m pip install -r requirements-runtime.txt pytest httpx
 
-      - name: Execute Unit Tests
+      - name: Execute Automated Tests
         working-directory: backend
         run: |
           python -m pytest -v
 
-      - name: Testing Completed
-        run: |
-          echo "All automated tests passed successfully"
-
-  docker-build:
+  build:
     name: Docker Build and DevSecOps Security
+    needs: test
     runs-on: ubuntu-latest
-    needs: automated-testing
 
     steps:
       - name: Checkout Source Code
@@ -54,91 +48,178 @@ jobs:
           docker build -t zerotouch-cloud:ci ./backend
 
       - name: Verify Docker Image
-        run: |
-          docker images
+        run: docker images
 
       - name: Trivy Vulnerability Scanning
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: "zerotouch-cloud:ci"
-          format: "table"
+          image-ref: zerotouch-cloud:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
           exit-code: "0"
-          scanners: "vuln"
-          severity: "HIGH,CRITICAL"
 
       - name: Critical Security Gate
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: "zerotouch-cloud:ci"
-          format: "table"
+          image-ref: zerotouch-cloud:ci
+          scanners: vuln
+          severity: CRITICAL
           exit-code: "1"
-          scanners: "vuln"
-          severity: "CRITICAL"
-
-      - name: Security Verification Successful
-        run: |
-          echo "Security scanning completed"
-          echo "No critical vulnerabilities detected"
-          echo "Security gate passed"
-
-      - name: Run Docker Container
-        run: |
-          docker run -d \
-            --name zerotouch-test \
-            -p 127.0.0.1:8000:8000 \
-            zerotouch-cloud:ci
 
       - name: Application Health Check
         run: |
-          echo "Waiting for ZeroTouch Cloud application startup..."
+          docker run -d \
+            --name check-api \
+            -p 127.0.0.1:8000:8000 \
+            zerotouch-cloud:ci
 
-          for i in {1..15}; do
-            echo "Health check attempt $i of 15"
+          for n in {1..15}; do
+            echo "Health check attempt $n"
 
-            if curl --fail --silent --show-error \
-              --max-time 5 \
-              http://127.0.0.1:8000/health; then
-              echo ""
-              echo "Application is healthy!"
-              echo "Docker verification successful!"
+            if curl -fsS --max-time 3 http://127.0.0.1:8000/health; then
+              echo "Application healthy"
               exit 0
             fi
 
-            echo "Application is not ready. Retrying in 3 seconds..."
             sleep 3
           done
 
-          echo "Application health check failed."
+          docker logs check-api
           exit 1
 
-      - name: Display Container Status
+      - name: Cleanup Test Container
         if: always()
-        run: |
-          docker ps -a
+        run: docker rm -f check-api || true
 
-      - name: Display Container Logs
-        if: always()
-        run: |
-          docker logs zerotouch-test || true
+      - name: Save Verified Docker Image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save -o image.tar zerotouch-cloud:ci
 
-      - name: Cleanup Container
-        if: always()
-        run: |
-          docker rm -f zerotouch-test || true
+      - name: Upload Docker Image Artifact
+        uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-image
+          path: image.tar
+          retention-days: 1
+          overwrite: true
 
-      - name: DevSecOps Pipeline Success
+  deploy:
+    name: AWS Automated Deployment
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    concurrency:
+      group: zerotouch-ec2
+      cancel-in-progress: false
+
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      REPO: ${{ vars.ECR_URL }}
+      INSTANCE: ${{ vars.EC2_ID }}
+
+    steps:
+      - name: Download Verified Docker Image
+        uses: actions/download-artifact@v8
+        with:
+          name: tested-image
+
+      - name: Load Docker Image
+        run: docker load -i image.tar
+
+      - name: AWS OIDC Authentication
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ap-southeast-2
+
+      - name: Verify AWS Authentication
+        run: aws sts get-caller-identity
+
+      - name: Push Image and Deploy to EC2
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+          echo "Authenticating with Amazon ECR"
+
+          aws ecr get-login-password | docker login \
+            --username AWS \
+            --password-stdin "${REPO%%/*}"
+
+          echo "Tagging Docker Image"
+
+          docker tag zerotouch-cloud:ci "$REPO:$tag"
+
+          echo "Pushing Docker Image to ECR"
+
+          docker push "$REPO:$tag"
+
+          echo "Starting Automated EC2 Deployment"
+
+          cmd=$(aws ssm send-command \
+            --document-name ZeroTouchDeploy \
+            --instance-ids "$INSTANCE" \
+            --parameters "Tag=$tag" \
+            --timeout-seconds 120 \
+            --query Command.CommandId \
+            --output text)
+
+          echo "Deployment Command ID: $cmd"
+
+          for n in {1..100}; do
+
+            if result=$(aws ssm get-command-invocation \
+              --command-id "$cmd" \
+              --instance-id "$INSTANCE" \
+              --output json 2>&1); then
+
+              status=$(jq -r .Status <<< "$result")
+
+              echo "Deployment Status: $status"
+
+              case "$status" in
+                Pending|InProgress|Delayed)
+                  ;;
+                *)
+                  jq -r '.Status,.StandardOutputContent,.StandardErrorContent' <<< "$result"
+
+                  [[ "$status" == Success ]] || exit 1
+
+                  echo "Deployment Successful!"
+                  exit 0
+                  ;;
+              esac
+
+            elif [[ "$result" != *InvocationDoesNotExist* ]]; then
+              echo "$result"
+              exit 1
+            fi
+
+            sleep 5
+          done
+
+          echo "Deployment timed out"
+          exit 1
+
+      - name: Deployment Success
         if: success()
         run: |
-          echo "========================================"
-          echo "ZEROTOUCH CLOUD DEVSECOPS PIPELINE"
-          echo "========================================"
+          echo "=========================================="
+          echo "ZEROTOUCH CLOUD DEPLOYMENT SUCCESSFUL"
+          echo "=========================================="
           echo "Automated Testing: PASSED"
-          echo "Docker Image Build: PASSED"
-          echo "Trivy Vulnerability Scan: COMPLETED"
-          echo "Critical Security Gate: PASSED"
-          echo "Container Execution: PASSED"
-          echo "Application Health Check: PASSED"
-          echo "Container Cleanup: COMPLETED"
-          echo "========================================"
-          echo "PIPELINE EXECUTED SUCCESSFULLY"
-          echo "========================================"
+          echo "Docker Build: PASSED"
+          echo "DevSecOps Security Gate: PASSED"
+          echo "AWS Authentication: PASSED"
+          echo "Amazon ECR Upload: PASSED"
+          echo "EC2 Deployment: PASSED"
+          echo "Health Verification: PASSED"
+          echo "=========================================="
