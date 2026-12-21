@@ -1,0 +1,53 @@
+name: zerotouch-monitor
+
+services:
+
+  prometheus:
+    image: prom/prometheus:latest
+
+    ports:
+      - "127.0.0.1:19090:9090"
+
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - metrics:/prometheus
+
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=3d
+      - --storage.tsdb.retention.size=512MB
+
+  grafana:
+    image: grafana/grafana:latest
+
+    depends_on:
+      - prometheus
+
+    ports:
+      - "127.0.0.1:13000:3000"
+
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/admin_password
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/zerotouch/dashboard.json
+
+    secrets:
+      - admin_password
+
+    volumes:
+      - ./datasource.yml:/etc/grafana/provisioning/datasources/zt.yml:ro
+      - ./provider.yml:/etc/grafana/provisioning/dashboards/zt.yml:ro
+      - ./dashboard.json:/var/lib/zerotouch/dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+
+secrets:
+  admin_password:
+    file: ./.grafana-password
+
+volumes:
+  metrics:
+  grafana_data:

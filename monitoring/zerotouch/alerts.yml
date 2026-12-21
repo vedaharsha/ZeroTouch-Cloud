@@ -1,0 +1,13 @@
+groups:
+  - name: zerotouch
+    rules:
+      - alert: ZeroTouchScrapeDown
+        expr: up{job="zerotouch-ec2"} == 0
+        for: 1m
+        annotations:
+          summary: Check the SSM tunnel and API
+
+      - alert: ZeroTouchServerErrors
+        expr: sum(increase(zerotouch_http_requests_total{status=~"5.."}[5m])) > 0
+        annotations:
+          summary: Server errors in the last five minutes
