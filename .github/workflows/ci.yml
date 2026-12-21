@@ -1,4 +1,4 @@
-name: ZeroTouch Cloud CI Pipeline
+name: ZeroTouch Cloud DevSecOps Pipeline
 
 on:
   push:
@@ -36,8 +36,12 @@ jobs:
         run: |
           python -m pytest -v
 
+      - name: Testing Completed
+        run: |
+          echo "All automated tests passed successfully"
+
   docker-build:
-    name: Docker Build and Verification
+    name: Docker Build and DevSecOps Security
     runs-on: ubuntu-latest
     needs: automated-testing
 
@@ -52,6 +56,30 @@ jobs:
       - name: Verify Docker Image
         run: |
           docker images
+
+      - name: Trivy Vulnerability Scanning
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "zerotouch-cloud:ci"
+          format: "table"
+          exit-code: "0"
+          scanners: "vuln"
+          severity: "HIGH,CRITICAL"
+
+      - name: Critical Security Gate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: "zerotouch-cloud:ci"
+          format: "table"
+          exit-code: "1"
+          scanners: "vuln"
+          severity: "CRITICAL"
+
+      - name: Security Verification Successful
+        run: |
+          echo "Security scanning completed"
+          echo "No critical vulnerabilities detected"
+          echo "Security gate passed"
 
       - name: Run Docker Container
         run: |
@@ -98,14 +126,19 @@ jobs:
         run: |
           docker rm -f zerotouch-test || true
 
-      - name: Pipeline Success
+      - name: DevSecOps Pipeline Success
         if: success()
         run: |
           echo "========================================"
-          echo "ZEROTOUCH CLOUD CI PIPELINE SUCCESSFUL"
+          echo "ZEROTOUCH CLOUD DEVSECOPS PIPELINE"
           echo "========================================"
           echo "Automated Testing: PASSED"
           echo "Docker Image Build: PASSED"
+          echo "Trivy Vulnerability Scan: COMPLETED"
+          echo "Critical Security Gate: PASSED"
           echo "Container Execution: PASSED"
           echo "Application Health Check: PASSED"
+          echo "Container Cleanup: COMPLETED"
+          echo "========================================"
+          echo "PIPELINE EXECUTED SUCCESSFULLY"
           echo "========================================"
