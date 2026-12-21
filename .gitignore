@@ -39,3 +39,5 @@ credentials
 .idea/
 Thumbs.db
 
+
+.pytest_cache/
