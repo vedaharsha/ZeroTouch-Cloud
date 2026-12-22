@@ -238,9 +238,43 @@ jobs:
 
           url=http://127.0.0.1:8000
 
-          curl -fsS --retry 12 --retry-connrefused \
-            --retry-delay 2 --max-time 5 "$url/health" |
-            jq -e '.status == "Healthy"'
+          echo "Waiting for application readiness..."
+
+          healthy=false
+
+          for attempt in {1..30}; do
+
+            echo "Health check attempt $attempt/30"
+
+            if curl -fsS --max-time 5 \
+              "$url/health" -o health.json &&
+              jq -e '.status == "Healthy"' health.json; then
+
+              echo "Application is healthy"
+              healthy=true
+              break
+
+            fi
+
+            if [[ "$(docker inspect -f '{{.State.Running}}' api)" != "true" ]]; then
+              echo "Container stopped unexpectedly"
+              break
+            fi
+
+            sleep 3
+
+          done
+
+          if [[ "$healthy" != "true" ]]; then
+
+            echo "Application readiness failed"
+            docker ps -a
+            docker logs --tail 100 api
+            exit 1
+
+          fi
+
+          echo "Application readiness verified"
 
           if [[ "development" == staging ]]; then
             curl -fsS --max-time 5 "$url/" |
@@ -287,9 +321,43 @@ jobs:
 
           url=http://127.0.0.1:8000
 
-          curl -fsS --retry 12 --retry-connrefused \
-            --retry-delay 2 --max-time 5 "$url/health" |
-            jq -e '.status == "Healthy"'
+          echo "Waiting for application readiness..."
+
+          healthy=false
+
+          for attempt in {1..30}; do
+
+            echo "Health check attempt $attempt/30"
+
+            if curl -fsS --max-time 5 \
+              "$url/health" -o health.json &&
+              jq -e '.status == "Healthy"' health.json; then
+
+              echo "Application is healthy"
+              healthy=true
+              break
+
+            fi
+
+            if [[ "$(docker inspect -f '{{.State.Running}}' api)" != "true" ]]; then
+              echo "Container stopped unexpectedly"
+              break
+            fi
+
+            sleep 3
+
+          done
+
+          if [[ "$healthy" != "true" ]]; then
+
+            echo "Application readiness failed"
+            docker ps -a
+            docker logs --tail 100 api
+            exit 1
+
+          fi
+
+          echo "Application readiness verified"
 
           if [[ "staging" == staging ]]; then
             curl -fsS --max-time 5 "$url/" |
