@@ -21,7 +21,7 @@ resource "aws_iam_role" "release" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:vedaharsha@193670731/ZeroTouch-Cloud@1505918522:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub" = "repo:vedaharsha@193670731/ZeroTouch-Cloud@1505918522:environment:production"
         }
       }
     }]

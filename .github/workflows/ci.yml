@@ -206,9 +206,108 @@ jobs:
           retention-days: 1
           overwrite: true
 
-  deploy:
-    name: AWS Automated Deployment
+  development:
+    name: Development Environment Validation
     needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: development
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download Verified Docker Image
+        uses: actions/download-artifact@v8
+        with:
+          name: tested-image
+
+      - name: Validate container in development
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker load -i image.tar
+
+          docker run -d --name api \
+            -p 127.0.0.1:8000:8000 \
+            zerotouch-cloud:ci
+
+          trap 'docker rm -f api' EXIT
+
+          url=http://127.0.0.1:8000
+
+          curl -fsS --retry 12 --retry-connrefused \
+            --retry-delay 2 --max-time 5 "$url/health" |
+            jq -e '.status == "Healthy"'
+
+          if [[ "development" == staging ]]; then
+            curl -fsS --max-time 5 "$url/" |
+              jq -e '.status == "Running"'
+
+            curl -fsS --max-time 5 "$url/metrics" > metrics.txt
+
+            grep -q '^zerotouch_' metrics.txt
+
+            echo "Staging integration tests passed."
+          fi
+
+          echo "development environment validation successful."
+
+  staging:
+    name: Staging Integration Testing
+    needs: development
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download Verified Docker Image
+        uses: actions/download-artifact@v8
+        with:
+          name: tested-image
+
+      - name: Validate container in staging
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker load -i image.tar
+
+          docker run -d --name api \
+            -p 127.0.0.1:8000:8000 \
+            zerotouch-cloud:ci
+
+          trap 'docker rm -f api' EXIT
+
+          url=http://127.0.0.1:8000
+
+          curl -fsS --retry 12 --retry-connrefused \
+            --retry-delay 2 --max-time 5 "$url/health" |
+            jq -e '.status == "Healthy"'
+
+          if [[ "staging" == staging ]]; then
+            curl -fsS --max-time 5 "$url/" |
+              jq -e '.status == "Running"'
+
+            curl -fsS --max-time 5 "$url/metrics" > metrics.txt
+
+            grep -q '^zerotouch_' metrics.txt
+
+            echo "Staging integration tests passed."
+          fi
+
+          echo "staging environment validation successful."
+
+  deploy:
+    name: Production AWS Deployment
+    needs: staging
+    environment: production
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
