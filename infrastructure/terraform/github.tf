@@ -135,7 +135,7 @@ resource "aws_ssm_document" "release" {
             docker stop "$old"
           fi
 
-          if docker run -d --restart unless-stopped --name "$app" -p 127.0.0.1:8000:8000 "$image" && healthy; then
+          if docker run -d --restart unless-stopped --name "$app" --log-driver=awslogs --log-opt awslogs-region=${var.aws_region} --log-opt awslogs-group=${aws_cloudwatch_log_group.backend.name} --log-opt awslogs-create-group=false --log-opt mode=non-blocking --log-opt max-buffer-size=4m -p 127.0.0.1:8000:8000 "$image" && healthy; then
             echo "Deployment healthy"
             exit 0
           fi
