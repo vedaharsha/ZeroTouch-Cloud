@@ -1,3 +1,4 @@
+import * as ZTCostReact from 'react'
 import React, { useState, useEffect } from "react"
 import { createRoot } from "react-dom/client"
 
@@ -837,6 +838,8 @@ function App() {
 
           )}
 
+          {page === "Cost Management" && <ZeroTouchCostPanel />}
+
           <div className="pageHeading">
 
             <div>
@@ -1427,3 +1430,167 @@ function App() {
 createRoot(
   document.getElementById("root")
 ).render(<App />)
+
+function ZeroTouchCostPanel() {
+  const [cost, setCost] = ZTCostReact.useState(null)
+  const [error, setError] = ZTCostReact.useState(false)
+
+  async function refresh() {
+    try {
+      const response = await fetch('/api/zerotouch-cost', {
+        cache: 'no-store'
+      })
+
+      if (!response.ok) throw Error('Unavailable')
+
+      const data = await response.json()
+
+      if (!Number.isFinite(data.spent) || !(data.limit > 0)) {
+        throw Error('Invalid cost data')
+      }
+
+      setCost(data)
+      setError(false)
+    } catch {
+      setError(true)
+    }
+  }
+
+  ZTCostReact.useEffect(() => {
+    refresh()
+  }, [])
+
+  if (error) return (
+    <section className="panel">
+      <h3>Cost data unavailable</h3>
+      <p>Run node refresh-costs.mjs and reload the snapshot.</p>
+      <button className="primary" onClick={refresh}>Retry</button>
+    </section>
+  )
+
+  if (!cost) return (
+    <section className="panel">Loading cost data...</section>
+  )
+
+  const percent = cost.spent / cost.limit * 100
+
+  const color = percent >= 100
+    ? '#ef4444'
+    : percent >= 80 ? '#f59e0b' : '#10b981'
+
+  const cards = [
+    ['Monthly budget', '$' + cost.limit.toFixed(2)],
+    ['Account expenditure', '$' + cost.spent.toFixed(2)],
+    ['Budget utilization', percent.toFixed(2) + '%'],
+    ['Average EC2 CPU', cost.avg + '%'],
+    ['Peak EC2 CPU', cost.peak + '%'],
+    ['Network received', cost.incoming],
+    ['Network transmitted', cost.outgoing],
+    ['Deployment retention', cost.keep == null
+      ? 'Unavailable' : cost.keep + ' versions']
+  ]
+
+  return (
+    <section className="panel" style={{marginBottom:24}}>
+      <div className="panelHead">
+        <div>
+          <h3>AWS Cost Management</h3>
+          <p>Account-wide monthly budget · USD</p>
+        </div>
+        <button className="primary" onClick={refresh}>
+          Reload snapshot
+        </button>
+      </div>
+
+      <div style={{
+        display:'grid',
+        gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',
+        gap:16,
+        marginTop:20
+      }}>
+        {cards.map(([label,value]) => (
+          <div key={label} style={{
+            padding:20,
+            border:'1px solid rgba(128,145,180,.25)',
+            borderRadius:14
+          }}>
+            <div style={{opacity:.75,fontSize:14}}>{label}</div>
+            <div style={{
+              fontSize:25,
+              fontWeight:700,
+              marginTop:12,
+              color:label === 'Budget utilization' ? color : 'inherit'
+            }}>
+              {value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{marginTop:26}}>
+        <h3>Budget utilization</h3>
+        <div style={{
+          height:12,
+          background:'rgba(128,145,180,.2)',
+          borderRadius:10,
+          overflow:'hidden'
+        }}>
+          <div style={{
+            width:Math.max(0,Math.min(percent,100))+'%',
+            height:'100%',
+            background:color
+          }} />
+        </div>
+
+        <p style={{color,fontWeight:600}}>
+          {percent > 100
+            ? 'Budget exceeded by $' + (cost.spent-cost.limit).toFixed(2)
+            : 'Remaining budget $' + (cost.limit-cost.spent).toFixed(2)}
+        </p>
+
+        <p>
+          {cost.beforeCredits
+            ? 'Expenditure excludes AWS credits. Check AWS Billing for estimated charges after credits.'
+            : 'Check AWS Billing for estimated charges and credit adjustments.'}
+        </p>
+      </div>
+
+      <h3 style={{marginTop:26}}>Optimization recommendations</h3>
+
+      <div className="statRow">
+        <span>EC2 utilization</span>
+        <b>{Number(cost.avg) < 10
+          ? 'Low average CPU. Review longer-term usage.'
+          : 'Continue monitoring CPU and memory.'}</b>
+      </div>
+
+      <div className="statRow">
+        <span>Eligible untagged image expiration</span>
+        <b>{cost.days == null ? 'Unavailable' : cost.days + ' days'}</b>
+      </div>
+
+      <div className="statRow">
+        <span>CloudWatch CPU samples</span>
+        <b>{cost.samples} / 288</b>
+      </div>
+
+      <div className="statRow">
+        <span>Budget status</span>
+        <b style={{color}}>
+          {percent > 100 ? 'Exceeded' : 'Within budget'}
+        </b>
+      </div>
+
+      <p style={{opacity:.75,marginTop:20}}>
+        EC2 metrics cover available samples from the last 24 hours.
+        Snapshot collected {new Date(cost.at).toLocaleString()}.
+      </p>
+
+      {Date.now()-Date.parse(cost.at) > 86400000 && (
+        <p style={{color:'#f59e0b'}}>
+          Snapshot is older than 24 hours. Refresh the AWS data.
+        </p>
+      )}
+    </section>
+  )
+}

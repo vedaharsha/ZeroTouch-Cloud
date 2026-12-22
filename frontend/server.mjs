@@ -367,6 +367,48 @@ if (process.argv[1]?.endsWith('server.mjs')) {
       }
 
 
+            // ZeroTouch cost management snapshot
+      if (path === '/api/zerotouch-cost') {
+        if (req.method !== 'GET') {
+          res.writeHead(405)
+          res.end()
+          return
+        }
+
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-store')
+
+        try {
+          const { homedir } = await import('node:os')
+          const { join } = await import('node:path')
+
+          const snapshot = JSON.parse(
+            await readFile(
+              join(homedir(), '.zerotouch-cost.json'),
+              'utf8'
+            )
+          )
+
+          const {
+            at, spent, limit, beforeCredits, samples,
+            avg, peak, incoming, outgoing, keep, days
+          } = snapshot
+
+          res.writeHead(200)
+          res.end(JSON.stringify({
+            at, spent, limit, beforeCredits, samples,
+            avg, peak, incoming, outgoing, keep, days
+          }))
+        } catch {
+          res.writeHead(503)
+          res.end(JSON.stringify({
+            error: 'Cost snapshot unavailable'
+          }))
+        }
+
+        return
+      }
+
       // React Dashboard
 
       if (path === '/') {
