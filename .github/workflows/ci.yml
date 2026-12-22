@@ -29,14 +29,116 @@ jobs:
         run: |
           python -m pip install -r requirements-runtime.txt pytest httpx
 
+      - name: Verify Python Dependency Compatibility
+        working-directory: backend
+        run: python -m pip check
+
       - name: Execute Automated Tests
         working-directory: backend
         run: |
           python -m pytest -v
 
+  frontend:
+    name: Frontend Testing and Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install Locked Frontend Dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Verify Dashboard Server Syntax
+        working-directory: frontend
+        run: node --check server.mjs
+
+      - name: Verify Management Server Syntax
+        working-directory: frontend
+        run: node --check controls.mjs
+
+      - name: Execute Frontend Tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build Production Dashboard
+        working-directory: frontend
+        run: npm run build
+
+      - name: Verify Production Output
+        working-directory: frontend
+        run: test -s dist/index.html
+
+  terraform:
+    name: Terraform Infrastructure Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v7
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - name: Verify Terraform Formatting
+        working-directory: infrastructure/terraform
+        run: terraform fmt -check -diff
+
+      - name: Initialize Terraform Without Backend
+        working-directory: infrastructure/terraform
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: Validate Terraform Configuration
+        working-directory: infrastructure/terraform
+        run: terraform validate -no-color
+
+  ansible:
+    name: Ansible Configuration Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v7
+
+      - name: Setup Python for Ansible
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Ansible Core
+        run: python -m pip install ansible-core==2.21.7
+
+      - name: Verify Ansible Version
+        run: ansible --version
+
+      - name: Validate Ansible Inventory
+        working-directory: infrastructure/ansible
+        run: ansible-inventory -i inventory.ini --graph
+
+      - name: Validate Ansible Playbook
+        working-directory: infrastructure/ansible
+        run: ansible-playbook -i inventory.ini configure.yml --syntax-check
+
+      - name: Verify Configuration Tasks
+        working-directory: infrastructure/ansible
+        run: ansible-playbook -i inventory.ini configure.yml --list-tasks
+
   build:
     name: Docker Build and DevSecOps Security
-    needs: test
+    needs: [test, frontend, terraform, ansible]
     runs-on: ubuntu-latest
 
     steps:
