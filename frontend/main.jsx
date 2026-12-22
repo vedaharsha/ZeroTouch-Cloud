@@ -714,6 +714,16 @@ function App() {
         <div className="sideFooter">
 
           <a
+            href="http://127.0.0.1:5174"
+            target="_blank"
+            rel="noreferrer"
+            title="Cloud Management Console"
+          >
+            <Server size={18} />
+            <span>Cloud Management</span>
+          </a>
+
+          <a
             href="http://127.0.0.1:13000"
             target="_blank"
             rel="noreferrer"
@@ -793,6 +803,39 @@ function App() {
         </header>
 
         <div className="content">
+
+          {page === "Overview" && (
+
+            <section className="panel">
+
+              <div className="panelHead">
+
+                <div>
+
+                  <h3>Cloud Operations</h3>
+
+                  <p>
+                    Manage EC2 instances, deploy applications
+                    and inspect container images.
+                  </p>
+
+                </div>
+
+                <a
+                  className="primary"
+                  href="http://127.0.0.1:5174"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Zap size={18} />
+                  Open Cloud Management
+                </a>
+
+              </div>
+
+            </section>
+
+          )}
 
           <div className="pageHeading">
 
@@ -944,6 +987,16 @@ function App() {
 
                   <h3>Terraform Resource Inventory</h3>
 
+                  <a
+                    className="primary"
+                    href="http://127.0.0.1:5174"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Server size={18} />
+                    Manage AWS Resources
+                  </a>
+
                   <div className="search">
 
                     <Search size={17} />
@@ -1008,6 +1061,35 @@ function App() {
                 <Rocket size={34} color="#6366f1" />
 
                 <h2>Deploy ZeroTouch Cloud</h2>
+
+                <div className="statRow">
+                  <span>Cloud Management Console</span>
+
+                  <a
+                    className="primary"
+                    href="http://127.0.0.1:5174"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Rocket size={18} />
+                    Manage and Deploy
+                  </a>
+                </div>
+
+                <div className="statRow">
+                  <span>Management Authentication</span>
+                  <b className="green">Temporary Access Code</b>
+                </div>
+
+                <div className="statRow">
+                  <span>AWS Management Role</span>
+                  <b>ZeroTouchDashboardRole</b>
+                </div>
+
+                <div className="statRow">
+                  <span>Available Operations</span>
+                  <b>Start / Stop / Restart / Deploy</b>
+                </div>
 
                 <div className="statRow">
                   Repository

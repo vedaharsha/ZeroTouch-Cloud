@@ -1,0 +1,100 @@
+---
+- name: ZeroTouch Cloud EC2 Configuration Management
+  hosts: zerotouch
+  become: true
+  gather_facts: true
+
+  vars:
+    project_name: ZeroTouch Cloud
+    application_directory: /opt/zerotouch
+    health_endpoint: http://127.0.0.1:8000/health
+
+  tasks:
+
+    - name: Verify Amazon Linux 2023
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Amazon'
+          - ansible_facts['distribution_major_version'] == '2023'
+        fail_msg: Unsupported operating system
+        success_msg: Amazon Linux 2023 verified
+
+    - name: Ensure Docker is installed
+      ansible.builtin.dnf:
+        name: docker
+        state: present
+
+    - name: Ensure Docker is enabled and running
+      ansible.builtin.systemd_service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Ensure AWS SSM agent is enabled and running
+      ansible.builtin.systemd_service:
+        name: amazon-ssm-agent
+        enabled: true
+        state: started
+
+    - name: Create ZeroTouch configuration directory
+      ansible.builtin.file:
+        path: "{{ application_directory }}/ansible"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Maintain configuration management information
+      ansible.builtin.copy:
+        dest: "{{ application_directory }}/ansible/management.conf"
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          PROJECT=ZeroTouch Cloud
+          ENVIRONMENT=Development
+          MANAGED_BY=Ansible
+          CLOUD_PROVIDER=AWS
+          REGION=ap-southeast-2
+          CONTAINER_RUNTIME=Docker
+
+    - name: Verify Docker server connectivity
+      ansible.builtin.command:
+        cmd: docker info
+      changed_when: false
+
+    - name: Identify running backend container
+      ansible.builtin.command:
+        cmd: docker ps --filter name=^/zerotouch-backend$ --quiet
+      register: backend_container
+      changed_when: false
+
+    - name: Confirm backend container is running
+      ansible.builtin.assert:
+        that:
+          - backend_container.stdout | length > 0
+        fail_msg: Backend container is unavailable
+        success_msg: Backend container is running
+
+    - name: Verify ZeroTouch application health
+      ansible.builtin.uri:
+        url: "{{ health_endpoint }}"
+        method: GET
+        status_code: 200
+        return_content: true
+        timeout: 10
+      register: backend_health
+      retries: 3
+      delay: 5
+      until:
+        - backend_health.status == 200
+        - backend_health.json.status | default('') == 'Healthy'
+
+    - name: Display configuration management results
+      ansible.builtin.debug:
+        msg:
+          - "Project: {{ project_name }}"
+          - "Operating System: {{ ansible_facts['distribution'] }}"
+          - "Docker: Running"
+          - "Backend: {{ backend_health.json.status }}"
+          - "Configuration Management: Successful"
